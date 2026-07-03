@@ -1,0 +1,55 @@
+# syntax=docker/dockerfile:1.7
+FROM local/customer-care-agent
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONBUFFERED=1 \
+    POETRY_VERSION=2.1.3 \
+    POETRY_VIRTUALENVS_CREATE=false \
+
+ARG USER_ID= 10001
+ARG GROUP_ID=10001
+
+WORKDIR /tmp
+
+RUN pip install --no-cache-dir "poetry==$POETRY_VERSION"
+
+RUN addgroup --gid $GROUP_ID --system appgroup && \
+    adduser --uid $USER_ID --system --ingroup appgroup appuser
+
+COPY poetry.lock pyproject.toml ./
+ARG PRIVATE_PYPI_URL
+RUN test -n "$PRIVATE_PYPI_URL" && \
+    poetry source add --priority=primary private "$PRIVATE_PYPI_URL"
+RUN --mount=type=secret,id=private_pypi_username \
+    --mount=type=secret,id=private_pypi_password \
+    poetry config http-basic.private \
+      "$(cat /run/secrets/private_pypi_username)" \
+      "$(cat /run/secrets/private_pypi_password)"
+ENV PYTHONWARNINGS="ignore:Unverified HTTPS request"
+RUN poetry lock --regenerate
+RUN poetry install --no-root
+
+RUN mkdir /app
+
+WORKDIR /app
+
+COPY src/ ./src/
+COPY ci_cd/alembic/ ./alembic/
+COPY ci_cd/run_scripts/start_customer_care_agent_api.sh ./start_customer_care_agent_api.sh
+COPY ci_cd/run_scripts/start_customer_care_agent_kafka.sh ./start_customer_care_agent_kafka.sh
+COPY ci_cd/run_scripts/servers_start.sh ./servers_start.sh
+COPY ci_cd/run_scripts/full_start.sh ./full_start.sh
+COPY ci_cd/run_scripts/migration.sh ./migration.sh
+COPY ci_cd/alembic.ini ./alembic.ini
+
+RUN chown -R $USER_ID:$GROUP_ID /app && \
+    chmod -R u+rw,g+rw /app  && \
+    chmod +x /app/start_customer_care_agent_api.sh && \
+    chmod +x /app/start_customer_care_agent_kafka.sh && \
+    chmod +x /app/servers_start.sh && \
+    chmod +x /app/migration.sh  && \
+    chmod +x /app/full_start.sh
+
+USER $USER_ID:$GROUP_ID
+
+CMD ["/bin/sh", "./full_start.sh"]

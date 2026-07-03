@@ -1,0 +1,65 @@
+# Operating systems
+.DS_Store
+Thumbs.db
+
+# Python bytecode and packaging
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+.Python
+build/
+dist/
+site/
+
+# Test, type-check, and lint caches
+.pytest_cache/
+.mypy_cache/
+.pytype/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+.secrets/
+local_dev/
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# IDEs and notebooks
+.idea/
+.vscode/
+.continue/
+.ipynb_checkpoints/
+
+# Runtime and debug output
+*.log
+*.out
+*.err
+pipeline_output.txt
+*_out.md
+*_report.md
+*_report_*.md
+scripts/test_report.json
+scripts/*.json
+src/test_report.md
+
+# Local data and generated artifacts
+models/
+nltk_data/
+*.patch
+*.sqlite3
+*.db

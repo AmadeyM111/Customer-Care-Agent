@@ -1,0 +1,51 @@
+version: "1"
+
+services:
+  customer-care-agent:
+    image: "api/customer-care-agent:v1"
+    container_name: customer-care-agent
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - ./migration.sh upgrade head && ./start_customer_care_agent_kafka.sh
+    restart: unless-stopped
+    volumes:
+      - "../../src/:/app/src/"
+    env_file:
+      - .env
+    environment:
+      - "LOGLEVEL=INFO"
+      - SETTINGS_FILES_FOR_DYNACONF=/app/src/config/customer_care_agent_settings.toml
+    ports:
+      - "8891:8891"
+    networks:
+      - "front_net"
+    deploy:
+      resources:
+        limits:
+          memory: 3G
+
+  broker:
+    image: apache/kafka:latest
+    container_name: broker
+    networks:
+      - "front_net"
+    ports:
+      - "9092:9092"
+      - "9093:9093"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://broker:9092,CONTROLLER://broker:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://broker:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@broker:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+
+networks:
+  front_net:
+    external: true

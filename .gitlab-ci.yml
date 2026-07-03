@@ -1,0 +1,132 @@
+variables:
+  REPO_NAME: "customer-care-agent"
+  BUILD_IMAGE: gcr.io/kaniko-project/executor:v1.23.2-debug
+  DEPLOY_IMAGE: alpine/helm:3.17.1
+  BASE_URL: example.com
+  NAMESPACE: "agents"
+  INSTANCE_NAME: "${CI_COMMIT_REF_SLUG}-${CI_PROJECT_NAME}"
+
+stages:
+  - test
+  - build
+  - deploy
+  - remove
+
+test:
+  stage: test
+  image: python:3.12.3-slim
+  variables:
+    POETRY_VIRTUALENVS_IN_PROJECT: "true"
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  cache:
+    key:
+      files:
+        - poetry.lock
+    paths:
+      - .venv/
+  before_script:
+    - pip install --no-cache-dir poetry==2.1.3
+    - poetry install --with dev --no-interaction --no-ansi
+  script:
+    - poetry check
+    - poetry run pytest -q
+
+.build:
+  stage: build
+  image: $BUILD_IMAGE
+  before_script:
+    - mkdir -p /kaniko/.docker
+    - echo ${DOCKER_AUTH} | base64 -d > /kaniko/.docker/config.json
+    - DOCKER_IMAGE_NAME="/agents/${REPO_NAME}"
+    - DATE_CREATED=$(date +%Y%m%d)
+    - TAG="$CI_COMMIT_SHORT_SHA"_"${CI_COMMIT_REF_SLUG}"_"$DATE_CREATED"
+    - DOCKER_IMAGE_FULL_NAME="$DOCKER_IMAGE_NAME":"$TAG"
+    - echo "DOCKER_IMAGE_FULL_NAME=${DOCKER_IMAGE_FULL_NAME}" >> build.env
+    - echo "COMMIT_BRANCH=${CI_COMMIT_REF_SLUG}" >> build.env
+    - echo "TAG=${TAG}" >> build.env
+  script:
+    - |
+      DESTINATIONS="--destination $L3M_YC_REGISTRY$DOCKER_IMAGE_FULL_NAME"
+      if [[ "$CI_COMMIT_BRANCH" == "$CI_DEFAULT_BRANCH" ]]; then
+      DESTINATIONS="$DESTINATIONS
+      --destination $L3M_YC_REGISTRY$DOCKER_IMAGE_NAME:latest"
+      fi
+    - time /kaniko/executor
+      --context ${CI_PROJECT_DIR}
+      --dockerfile "./ci_cd/docker/${REPO_NAME}.Dockerfile.kube"
+      $DESTINATIONS 
+      --cache=true
+      --cache-repo="${L3M_YC_REGISTRY}/agents/cache"
+      --cache-ttl=72h
+  artifacts:
+    reports:
+      dotenv: build.env
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: on_success
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+    - when: never
+
+
+.deploy:
+  image:
+    name: ${DEPLOY_IMAGE}
+    entrypoint: [""]
+  stage: deploy
+  variables:
+    NAMESPACE: "agents"
+    KUBE_CONFIG: ${L3M_YC_KUBECONFIG}
+    HELM_VALUES: "ci_cd/values.yaml"
+    INGRESS_HOST: "${INSTANCE_NAME}.${BASE_URL}"
+  needs:
+    - build
+  script:
+    - helm repo add ${CI_PROJECT_NAME} --username gitlab-ci-token --password $CI_JOB_TOKEN "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/helm/stable"
+    - echo $NAMESPACE
+    - echo ${INSTANCE_NAME}
+    - echo ${INGRESS_HOST}
+    - echo ${TAG}
+    - helm upgrade --install --namespace "${NAMESPACE}" ${INSTANCE_NAME} ${CI_PROJECT_NAME}/${CI_PROJECT_NAME}
+      --kubeconfig ${KUBE_CONFIG}
+      --values ${HELM_VALUES}
+      --set image.tag=${TAG}
+      --set ingress.hosts[0].host=${INGRESS_HOST}
+      --set ingress.tls[0].hosts={${INGRESS_HOST}}
+      --set initContainers[0].image=${L3M_YC_REGISTRY}${DOCKER_IMAGE_FULL_NAME}
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: on_success
+      variables:
+        INSTANCE_NAME: "agent-customer-care-agent"
+        INGRESS_HOST: "customer-care-agent.example.com"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: on_success
+    - when: never
+
+.remove:
+  stage: remove
+  image:
+    name: ${DEPLOY_IMAGE}
+    entrypoint: [""]
+  script:
+    - helm uninstall --namespace "${NAMESPACE}" ${INSTANCE_NAME}
+      --kubeconfig ${L3M_YC_KUBECONFIG}
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+    - when: never
+
+build:
+  extends:
+    - .build
+
+agent:install:
+  extends:
+    - .deploy
+
+agent:uninstall:
+  extends:
+    - .remove
+  needs:
+    - agent:install

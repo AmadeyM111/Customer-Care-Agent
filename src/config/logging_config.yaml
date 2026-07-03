@@ -1,0 +1,51 @@
+version: 1
+disable_existing_loggers: False
+
+formatters:
+  json:
+    (): pythonjsonlogger.json.JsonFormatter
+    datefmt: "%Y-%m-%d %H:%M:%S.%s"
+    format: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    json_ensure_ascii: false
+
+filters:
+  sensitive_data_filter:
+    (): src.tools.logger.SensitiveDataFilter
+
+  record_data_filter:
+    (): src.tools.logger.RecordDataFilter
+
+handlers:
+  console:
+    class: logging.StreamHandler
+    level: INFO
+    formatter: json
+    stream: ext://sys.stdout
+    filters: ["sensitive_data_filter", "record_data_filter"]
+
+  file:
+    class: logging.handlers.RotatingFileHandler
+    level: INFO
+    formatter: json
+    filename: ./customer-care-agent.log
+    maxBytes: 1048576 # Максимальный размер файла логов bytes
+    backupCount: 5
+    filters: ["sensitive_data_filter", "record_data_filter"]
+
+loggers:
+  uvicorn:
+    default:
+      level: INFO
+      handlers: [ console, file ]
+
+    access:
+      level: INFO
+      handlers: [ console, file ]
+
+  default:
+    level: INFO
+    handlers: [ console, file ]
+
+root:
+  level: INFO
+  handlers: [ console, file ]
